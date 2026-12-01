@@ -9,6 +9,8 @@
  * TODO split code into functions
  * TODO add a bit more docs to the functions
  */
+mod completion;
+
 use colored::Colorize;
 use clap::{command, Parser, Subcommand};
 
@@ -27,6 +29,8 @@ struct cli_s {
 
 #[derive(Subcommand)]
 enum commands_e {
+   #[command(about = "Print the Tab completion script for your shell")]
+   completions { shell: completion::Shell },
    #[command(about = "List your kubeconfig files under ~/.kube/")]
    ls(list_s),
    #[command(about = "Get current kubeconfig file")]
@@ -67,6 +71,10 @@ struct delete_s {
 
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if let Some(shell) = std::env::var_os(completion::SHELL_VAR) {
+        completion::complete(&shell)?;
+        return Ok(());
+    }
     let args = cli_s::parse();
 
     // init logging with verbosity level sent by user
@@ -78,6 +86,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let dotkube_path = std::path::Path::new(dotkube_path_expanded.as_ref());
 
     match &args.command {
+
+        commands_e::completions { shell } => shell.register()?,
 
         commands_e::ls(_) => {
             for entry in std::fs::read_dir(&dotkube_path)? {
@@ -141,7 +151,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Err(e) => panic!("{}", e),
             };
 
-            std::os::unix::fs::symlink(&new_config_fullpath, kubeconfig_file_path)?
+            // A relative link target is resolved from inside the kube directory.
+            let target = if dotkube_path.is_relative() {
+                std::path::Path::new(&cmd.kubeconfig_file)
+            } else {
+                &new_config_fullpath
+            };
+            std::os::unix::fs::symlink(target, kubeconfig_file_path)?
         }
 
         commands_e::unset(_) => {
